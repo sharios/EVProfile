@@ -1,0 +1,1074 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>EV Charger Availability</title>
+<meta name="description" content="When are Dubai's public EV chargers likely to be free? Availability by day and time, and a charging planner.">
+<meta name="theme-color" content="#2a78d6">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" type="image/png" sizes="32x32" href="icons/favicon-32.png">
+<link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="EV Profile">
+<link rel="stylesheet" href="vendor/leaflet/leaflet.css">
+<script src="vendor/leaflet/leaflet.js"></script>
+<script src="engine.js"></script>
+<style>
+:root {
+  color-scheme: light;
+  --bg: #f4f4f2; --surface: #fcfcfb; --border: #e2e1dc;
+  --text: #0b0b0b; --text-2: #52514e; --muted: #7d7c77;
+  --accent: #2a78d6;
+  --nodata: #ecebe7;
+  --good: #0ca30c; --serious: #ec835a; --neutral: #9a9994;
+  /* sequential blue ramp, 0% -> 100% available */
+  --s0: #cde2fb; --s1: #9ec5f4; --s2: #6da7ec; --s3: #3987e5; --s4: #256abf; --s5: #184f95; --s6: #0d366b;
+  /* line chart: green hues = weekdays (Mon..Fri), red hues = weekend (Sat, Sun) */
+  --d1: #0d4f1c; --d2: #1a6e2c; --d3: #268c3b; --d4: #3fa853; --d5: #6cc278; --d6: #b3261e; --d0: #e5746b;
+  --wk: #1a7a30; --we: #c62f26; --grid: #e7e6e1;
+}
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    color-scheme: dark;
+    --bg: #121211; --surface: #1a1a19; --border: #2e2e2b;
+    --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86;
+    --accent: #3987e5; --nodata: #262624;
+    --s0: #0d366b; --s1: #104281; --s2: #184f95; --s3: #256abf; --s4: #3987e5; --s5: #6da7ec; --s6: #b7d3f6;
+    --d1: #2f8f40; --d2: #48a957; --d3: #66c071; --d4: #8bd593; --d5: #b6e8ba; --d6: #e0574f; --d0: #f6a39b;
+    --wk: #5cbc69; --we: #e8665e; --grid: #2a2a27;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #121211; --surface: #1a1a19; --border: #2e2e2b;
+  --text: #f0efec; --text-2: #c3c2b7; --muted: #8f8e86;
+  --accent: #3987e5; --nodata: #262624;
+  --s0: #0d366b; --s1: #104281; --s2: #184f95; --s3: #256abf; --s4: #3987e5; --s5: #6da7ec; --s6: #b7d3f6;
+  --d1: #2f8f40; --d2: #48a957; --d3: #66c071; --d4: #8bd593; --d5: #b6e8ba; --d6: #e0574f; --d0: #f6a39b;
+  --wk: #5cbc69; --we: #e8665e; --grid: #2a2a27;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--bg); color: var(--text);
+  font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { padding: 14px 20px; border-bottom: 1px solid var(--border); background: var(--surface);
+  display: flex; flex-wrap: wrap; gap: 8px 24px; align-items: baseline; }
+header h1 { font-size: 17px; margin: 0; }
+header .meta { color: var(--text-2); font-size: 13px; }
+header .warn { color: var(--serious); }
+main { display: grid; grid-template-columns: 340px 1fr; gap: 16px; padding: 16px 20px; }
+@media (max-width: 900px) { main { grid-template-columns: 1fr; padding: 16px; } }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 10px; }
+#side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+#map { height: 300px; border-radius: 10px; }
+.filters { display: flex; gap: 8px; padding: 10px; flex-wrap: wrap; }
+input[type=search], select { font: inherit; color: var(--text); background: var(--bg);
+  border: 1px solid var(--border); border-radius: 6px; padding: 6px 8px; }
+input[type=search] { flex: 1; min-width: 120px; }
+#list { list-style: none; margin: 0; padding: 0; max-height: 52vh; overflow: auto; border-top: 1px solid var(--border); }
+#list li { padding: 8px 12px; border-bottom: 1px solid var(--border); cursor: pointer; display: flex; gap: 10px; align-items: center; }
+#list li:hover, #list li.sel { background: color-mix(in srgb, var(--accent) 10%, transparent); }
+#list .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+#list .pct { color: var(--text-2); font-variant-numeric: tabular-nums; font-size: 13px; }
+.dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+.st-1 { background: var(--good); } .st-2 { background: var(--serious); } .st-7, .st-x { background: var(--neutral); }
+#detail { padding: 18px 20px; min-width: 0; }
+#detail h2 { margin: 0 0 2px; font-size: 18px; }
+#detail .sub { color: var(--text-2); margin-bottom: 12px; }
+.row { display: flex; flex-wrap: wrap; gap: 8px 18px; align-items: center; margin: 10px 0; }
+.chip { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); }
+.seg { display: inline-flex; border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+.seg button { font: inherit; border: 0; background: transparent; color: var(--text-2); padding: 5px 10px; cursor: pointer; }
+.seg button.on { background: var(--accent); color: #fff; }
+label.tg { display: inline-flex; gap: 6px; align-items: center; color: var(--text-2); cursor: pointer; }
+.heat-wrap { overflow-x: auto; margin-top: 8px; }
+.heat { display: grid; gap: 2px; min-width: 560px; }
+.heat .lbl { color: var(--muted); font-size: 12px; display: flex; align-items: center; }
+.heat .hl { justify-content: flex-start; font-variant-numeric: tabular-nums; }
+.cell { height: 26px; border-radius: 3px; background: var(--nodata); position: relative; }
+.cell.low { background-image: repeating-linear-gradient(45deg, transparent 0 3px, color-mix(in srgb, var(--surface) 55%, transparent) 3px 5px); }
+.cell:hover { outline: 2px solid var(--text); outline-offset: 0; z-index: 1; }
+.legend { display: flex; gap: 14px; align-items: center; flex-wrap: wrap; color: var(--text-2); font-size: 12px; margin-top: 10px; }
+.ramp { display: inline-flex; gap: 2px; align-items: center; }
+.ramp span { width: 18px; height: 12px; border-radius: 2px; }
+.sw { width: 18px; height: 12px; border-radius: 2px; display: inline-block; }
+#tip { position: fixed; pointer-events: none; background: var(--surface); color: var(--text); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.18); display: none; z-index: 1000; max-width: 260px; }
+#tip b { font-size: 13px; }
+.best { margin: 14px 0 0; padding: 0; list-style: none; display: flex; flex-wrap: wrap; gap: 8px; }
+.best li { border: 1px solid var(--border); border-radius: 6px; padding: 4px 10px; color: var(--text-2); }
+.best li b { color: var(--text); }
+details { margin-top: 16px; color: var(--text-2); }
+table { border-collapse: collapse; font-size: 12px; margin-top: 8px; font-variant-numeric: tabular-nums; }
+th, td { border: 1px solid var(--border); padding: 3px 6px; text-align: right; }
+th { color: var(--text-2); font-weight: 600; }
+.line-head { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-top: 22px; color: var(--text-2); }
+#line { position: relative; margin-top: 6px; }
+#line svg { display: block; width: 100%; overflow: visible; }
+#line text { fill: var(--muted); font-size: 11px; font-variant-numeric: tabular-nums; }
+#line .gl { stroke: var(--grid); stroke-width: 1; }
+#line .base { stroke: var(--border); stroke-width: 1; }
+#line .ser { fill: none; stroke-width: 2; stroke-linejoin: round; stroke-linecap: round; transition: opacity .12s; }
+#line .ser.dim { opacity: .15; }
+#line .xh { stroke: var(--muted); stroke-width: 1; stroke-dasharray: 3 3; }
+#line .hd { stroke: var(--surface); stroke-width: 2; }
+.slot-slider input { width: 110px; accent-color: var(--accent); margin: 0 2px; }
+.slot-slider b { color: var(--text); min-width: 44px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.lleg { display: flex; flex-wrap: wrap; gap: 4px 6px; margin-top: 6px; font-size: 12px; }
+.lleg button { font: inherit; display: inline-flex; gap: 6px; align-items: center; border: 1px solid var(--border); background: transparent;
+  color: var(--text-2); border-radius: 6px; padding: 2px 8px; cursor: pointer; }
+.lleg button.off { opacity: .4; text-decoration: line-through; }
+.lleg i { width: 14px; height: 3px; border-radius: 2px; display: inline-block; }
+#tip .tr { display: flex; gap: 6px; align-items: center; }
+#tip .tr i { width: 10px; height: 3px; border-radius: 2px; flex: none; }
+#tip .tr span:last-child { margin-left: auto; padding-left: 10px; font-variant-numeric: tabular-nums; color: var(--text); }
+.muted { color: var(--muted); font-weight: 400; }
+#list .chk { width: 18px; text-align: center; color: var(--muted); font-size: 13px; flex: none; }
+#list li.sel .chk { color: var(--accent); font-weight: 700; }
+.sel-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.sel-head h2 { margin: 0; font-size: 18px; }
+.linkbtn, .addsite { font: inherit; font-size: 12px; background: none; border: 0; padding: 0; color: var(--accent); cursor: pointer; }
+.linkbtn:hover, .addsite:hover { text-decoration: underline; }
+.scards { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 10px; margin-bottom: 6px; }
+.scard { position: relative; border: 1px solid var(--border); border-radius: 8px; padding: 10px 12px; background: var(--bg); min-width: 0; }
+.scard.all { grid-column: 1 / -1; }
+.scard.all p { margin: 6px 0 0; font-size: 12px; }
+.scard .x { position: absolute; top: 4px; right: 4px; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.scard .x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.scard .sname { font-weight: 600; padding-right: 24px; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.scard .sstat { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; margin: 6px 0; }
+.scard dl { display: grid; grid-template-columns: auto 1fr; gap: 2px 10px; margin: 0; font-size: 12px; }
+.scard dt { color: var(--muted); }
+.scard dd { margin: 0; color: var(--text-2); }
+.scard .addsite { margin-top: 6px; }
+/* heatmap: granularity follows the shared step (up to 144 columns at 10 min) */
+.heat.dense { gap: 1px; }
+.heat.dense .cell { height: 20px; border-radius: 1px; }
+.heat .hl { white-space: nowrap; overflow: visible; }
+/* uncertainty bands on the line chart */
+#line .band { opacity: 0; transition: opacity .12s; pointer-events: none; }
+#line .band.show { opacity: .16; }
+/* tabs */
+.tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin: -4px 0 16px; }
+.tabs button { font: inherit; font-weight: 600; border: 0; background: none; color: var(--text-2); padding: 8px 12px;
+  border-bottom: 2px solid transparent; margin-bottom: -1px; cursor: pointer; }
+.tabs button.on { color: var(--text); border-bottom-color: var(--accent); }
+/* reliability */
+.warn-ic { color: var(--serious); font-size: 12px; flex: none; }
+.rel-bad { color: var(--serious); }
+/* planner */
+.plan-intro { color: var(--text-2); margin: 0 0 12px; max-width: 70ch; }
+.btn { font: inherit; border: 1px solid var(--border); background: var(--surface); color: var(--text); border-radius: 6px;
+  padding: 6px 12px; cursor: pointer; }
+.btn:hover { border-color: var(--accent); }
+.btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+.btn.active { background: color-mix(in srgb, var(--accent) 14%, transparent); border-color: var(--accent); color: var(--accent); }
+.stop { border: 1px solid var(--border); border-radius: 8px; padding: 12px; margin: 12px 0; background: var(--bg); position: relative; }
+.stop-top { display: flex; gap: 10px; align-items: center; padding-right: 28px; }
+.stop-top input[type=text] { font: inherit; font-weight: 600; color: var(--text); background: transparent; border: 1px solid transparent;
+  border-radius: 6px; padding: 3px 6px; min-width: 0; flex: 1; }
+.stop-top input[type=text]:hover, .stop-top input[type=text]:focus { border-color: var(--border); background: var(--surface); }
+.stop .x { position: absolute; top: 8px; right: 8px; width: 26px; height: 26px; border: 0; border-radius: 6px; background: transparent;
+  color: var(--muted); font-size: 18px; line-height: 1; cursor: pointer; }
+.stop .x:hover { background: color-mix(in srgb, var(--text) 8%, transparent); color: var(--text); }
+.pin-n { width: 24px; height: 24px; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 13px;
+  display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.stop-f { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; margin-top: 10px; color: var(--text-2); font-size: 13px; }
+.stop-f input[type=date], .stop-f input[type=time] { font: inherit; color: var(--text); background: var(--surface);
+  border: 1px solid var(--border); border-radius: 6px; padding: 4px 6px; }
+.dchips { display: inline-flex; gap: 3px; flex-wrap: wrap; }
+.dchips button { font: inherit; font-size: 12px; min-width: 38px; border: 1px solid var(--border); background: var(--surface); color: var(--text-2);
+  border-radius: 6px; padding: 3px 6px; cursor: pointer; }
+.dchips button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+.dchips .pre { min-width: 0; color: var(--accent); border-color: transparent; background: none; }
+.dchips .pre:hover { text-decoration: underline; }
+.res { margin-top: 12px; }
+.rec { border: 1px solid var(--accent); border-radius: 8px; padding: 10px 12px; background: var(--surface); }
+.rec .lead { font-size: 15px; }
+.rec .lead b { font-size: 16px; }
+.rec .meta { color: var(--text-2); font-size: 12px; margin-top: 4px; }
+.rec .why { color: var(--muted); font-size: 12px; margin-top: 4px; }
+.rec .acts { display: flex; gap: 14px; margin-top: 8px; }
+.rec .acts a, .rec .acts button { font: inherit; font-size: 12px; color: var(--accent); background: none; border: 0; padding: 0; cursor: pointer; text-decoration: none; }
+.rec .acts a:hover, .rec .acts button:hover { text-decoration: underline; }
+.alts { width: 100%; margin-top: 8px; }
+.alts th, .alts td { border: 0; border-bottom: 1px solid var(--border); text-align: left; padding: 5px 6px; vertical-align: middle; }
+.alts td.num, .alts th.num { text-align: right; }
+.alts .nmb { font: inherit; background: none; border: 0; padding: 0; color: var(--text); cursor: pointer; text-align: left; }
+.alts .nmb:hover { color: var(--accent); text-decoration: underline; }
+.strip { display: grid; gap: 1px; min-width: 90px; }
+.strip i { height: 13px; border-radius: 1px; background: var(--nodata); display: block; }
+.strip i.low { background-image: repeating-linear-gradient(45deg, transparent 0 2px, color-mix(in srgb, var(--surface) 55%, transparent) 2px 4px); }
+.strip i.pick { outline: 2px solid var(--text); outline-offset: 0; }
+.strip .dl { font-size: 10px; color: var(--muted); line-height: 13px; padding-right: 4px; }
+.note { color: var(--muted); font-size: 12px; margin-top: 6px; }
+.stop-pin { width: 26px; height: 26px; border-radius: 50%; background: var(--accent); color: #fff; font: 700 13px/22px system-ui, sans-serif;
+  text-align: center; border: 2px solid var(--surface); box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.map-hint { position: absolute; z-index: 500; left: 50%; top: 8px; transform: translateX(-50%); background: var(--accent); color: #fff;
+  padding: 4px 10px; border-radius: 6px; font-size: 12px; pointer-events: none; display: none; }
+#mapwrap { position: relative; }
+.fresh { font-size: 12px; color: var(--muted); margin-left: auto; }
+.fresh.stale { color: var(--serious); }
+.banner { background: color-mix(in srgb, var(--serious) 18%, var(--surface)); color: var(--text); padding: 8px 20px; font-size: 13px;
+  border-bottom: 1px solid var(--border); }
+.banner[hidden], .toast[hidden] { display: none; }
+.toast { position: fixed; z-index: 2000; left: 50%; bottom: calc(16px + env(safe-area-inset-bottom)); transform: translateX(-50%);
+  background: var(--text); color: var(--bg); padding: 10px 14px; border-radius: 8px; font-size: 13px; box-shadow: 0 4px 16px rgba(0,0,0,.25); }
+.toast button { font: inherit; font-weight: 600; margin-left: 10px; background: var(--accent); color: #fff; border: 0; border-radius: 6px; padding: 4px 10px; cursor: pointer; }
+footer { color: var(--muted); font-size: 12px; padding: 4px 20px calc(20px + env(safe-area-inset-bottom)); }
+footer a { color: inherit; }
+header { padding-top: calc(14px + env(safe-area-inset-top)); padding-left: calc(20px + env(safe-area-inset-left)); padding-right: calc(20px + env(safe-area-inset-right)); }
+@media (max-width: 900px) {
+  /* phones/tablets: map, then the profile/planner, then the station list */
+  #side { display: contents; }
+  #side > .card:first-child { order: 1; } #detail { order: 2; } #side > .card:last-child { order: 3; }
+  #map { height: 260px; }
+  #list { max-height: 60vh; }
+}
+@media (max-width: 600px) {
+  header { gap: 2px 12px; } header h1 { font-size: 16px; } header .meta { font-size: 12px; width: 100%; order: 3; }
+  .fresh { margin-left: 0; width: 100%; order: 4; }
+  #detail { padding: 14px; } .alts th:nth-child(5), .alts td:nth-child(5) { display: none; }
+}
+.empty { color: var(--muted); padding: 40px 0; text-align: center; }
+.leaflet-container { background: var(--nodata); }
+</style>
+</head>
+<body>
+<header>
+  <h1>EV charger availability <span class="muted" style="font-weight:400">· Dubai</span></h1>
+  <span class="meta" id="meta">Loading…</span>
+  <span class="fresh" id="fresh" aria-live="polite"></span>
+</header>
+<div class="banner" id="offline" role="status" hidden>You're offline. Showing the last data saved on this device.</div>
+<div class="toast" id="update" role="status" hidden>A new version is available. <button id="reload">Reload</button></div>
+<main>
+  <section id="side">
+    <div class="card" id="mapwrap"><div id="map"></div><div class="map-hint" id="maphint">Click the map to place the stop · Esc to cancel</div></div>
+    <div class="card">
+      <div class="filters">
+        <input type="search" id="q" placeholder="Search location…" aria-label="Search location">
+        <select id="cat" aria-label="Charger type">
+          <option value="">All types</option>
+          <option value="NormalEVCharge">Normal</option>
+          <option value="FastEVCharge">Fast</option>
+          <option value="UltraFastCharge">Ultra-fast</option>
+          <option value="WallMountCharge">Wall-mount</option>
+        </select>
+        <label class="tg" style="font-size:13px"><input type="checkbox" id="hidedown"> Hide out of service</label>
+      </div>
+      <ul id="list"></ul>
+    </div>
+  </section>
+  <section id="detail" class="card">
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="profile">Availability</button>
+      <button role="tab" data-tab="plan">Plan charging</button>
+    </div>
+    <div id="pane"><div class="empty">Loading…</div></div>
+  </section>
+</main>
+<footer>Unofficial project · not affiliated with or endorsed by DEWA · Availability is estimated from past observations and may not reflect real-time conditions.
+  Map © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener">OpenStreetMap</a> contributors.</footer>
+<div id="tip" role="tooltip"></div>
+
+<script>
+const DAYS = [[1,'Mon'],[2,'Tue'],[3,'Wed'],[4,'Thu'],[5,'Fri'],[6,'Sat'],[0,'Sun']];
+const DAY_NAME = Object.fromEntries(DAYS);
+const CAT = {NormalEVCharge:'Normal', FastEVCharge:'Fast', UltraFastCharge:'Ultra-fast', WallMountCharge:'Wall-mount'};
+const STATUS = {1:'Available', 2:'Occupied', 7:'Under maintenance'};
+const MIN_N = 4;               // cells with fewer samples are flagged as low-confidence
+const STEPS = [10, 20, 30, 60]; // slider stops (minutes) shared by heatmap, line chart and planner
+const STORE = 'evc.v2';
+
+// ---------- persisted per-browser preferences (convenience only; page works without storage) ----------
+function loadPrefs() {
+  try { return JSON.parse(localStorage.getItem(STORE) || 'null') || {}; } catch { return {}; }
+}
+const prefs = loadPrefs();
+const state = {
+  chargers: [], labels: {}, mode: 'any',
+  selected: Array.isArray(prefs.selected) ? prefs.selected.filter(Number.isInteger) : [],
+  step: STEPS.includes(prefs.step) ? prefs.step : 20,
+  tab: prefs.tab === 'plan' ? 'plan' : 'profile',
+  days: 0, exclMaint: true, lineMode: 'day', hidden: new Set(),
+  plan: {
+    stops: Array.isArray(prefs.plan?.stops) ? prefs.plan.stops : [],
+    radius: prefs.plan?.radius || 3, minChance: prefs.plan?.minChance || 0.7, skipDown: prefs.plan?.skipDown ?? true,
+  },
+  placing: null,  // id of the stop waiting for a map click
+  planRes: {},    // stop id -> planner result
+};
+function savePrefs() {
+  try {
+    localStorage.setItem(STORE, JSON.stringify({selected: state.selected, step: state.step, tab: state.tab, plan: state.plan}));
+  } catch {}
+}
+
+// ---------- helpers ----------
+const $ = s => document.querySelector(s);
+const css = v => getComputedStyle(document.documentElement).getPropertyValue(v).trim();
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pct = x => x == null ? '—' : Math.round(x * 100) + '%';
+const fmtTs = ts => ts ? new Date(ts * 1000).toLocaleString('en-GB', {timeZone: 'Asia/Dubai', dateStyle: 'medium', timeStyle: 'short'}) : '—';
+const hhmm = m => String(Math.floor(m / 60) % 24).padStart(2, '0') + ':' + String(m % 60).padStart(2, '0');
+const toMin = v => { const [h, m] = (v || '0:0').split(':').map(Number); return h * 60 + m; };
+const statusLabel = s => state.labels[s] || STATUS[s] || ('Status ' + s);
+const stepLabel = m => m < 60 ? m + ' min' : m / 60 + ' h';
+const isSel = id => state.selected.includes(id);
+const nSamples = x => x.polls ?? x.n;  // polls behind a cell (network-wide cells count charger-samples in n)
+const stCls = s => [1,2,7].includes(s) ? s : 'x';
+function fmtDur(sec) {
+  if (sec < 3600) return Math.max(1, Math.round(sec / 60)) + ' min';
+  if (sec < 48 * 3600) return Math.round(sec / 3600) + ' h';
+  return Math.round(sec / 86400) + ' days';
+}
+function rampColor(p) { return css('--s' + Math.max(0, Math.min(6, Math.round(p * 6)))); }
+function inService(c) { return state.exclMaint ? c.n - c.maint : c.n; }
+function prob(c) { const d = inService(c); return d > 0 ? c.avail / d : null; }
+// 95% Wilson score interval: how far the true chance could plausibly be from what we saw
+function wilson(k, n) {
+  if (n <= 0) return [0, 1];
+  const z = 1.96, p = k / n, d = 1 + z * z / n, c = (p + z * z / (2 * n)) / d;
+  const h = z * Math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / d;
+  return [Math.max(0, c - h), Math.min(1, c + h)];
+}
+const band = x => state.mode === 'any' ? wilson(x.avail, inService(x)) : null;  // network-wide share: no band
+const rangeTxt = b => b ? ` <span class="muted">(${pct(b[0])}–${pct(b[1])})</span>` : '';
+// Dubai "today" as YYYY-MM-DD and current minute of day
+const dubaiToday = () => new Date().toLocaleDateString('en-CA', {timeZone: 'Asia/Dubai'});
+const dubaiNowMin = () => { const [h, m] = new Date().toLocaleTimeString('en-GB', {timeZone: 'Asia/Dubai', hour12: false}).split(':').map(Number); return h * 60 + m; };
+const dowOf = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).getUTCDay(); };
+const addDays = (iso, n) => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10); };
+const fmtDate = iso => { const [y, m, d] = iso.split('-').map(Number); return new Date(Date.UTC(y, m - 1, d)).toLocaleDateString('en-GB', {timeZone: 'UTC', weekday: 'short', day: 'numeric', month: 'short'}); };
+
+function reliability(c) {
+  if (c.never_up) return {txt: 'Never seen working', bad: true};
+  if (c.down_for) return {txt: `Out of service for ${fmtDur(c.down_for)}`, bad: true};
+  if (c.uptime == null) return {txt: '—', bad: false};
+  return {txt: `${pct(c.uptime)} uptime · ${c.outages} outage${c.outages === 1 ? '' : 's'}`, bad: c.uptime < 0.8};
+}
+
+function stepControl(id) {
+  return `<label class="tg slot-slider">Step
+    <input type="range" id="${id}" min="0" max="${STEPS.length - 1}" step="1" value="${STEPS.indexOf(state.step)}"
+           list="${id}-ticks" aria-label="Time step">
+    <datalist id="${id}-ticks">${STEPS.map((_, i) => `<option value="${i}"></option>`).join('')}</datalist>
+    <b class="step-v">${stepLabel(state.step)}</b></label>`;
+}
+function bindStep(id, onChange) {
+  const el = $('#' + id);
+  el.oninput = () => { el.parentElement.querySelector('.step-v').textContent = stepLabel(STEPS[+el.value]); };
+  el.onchange = () => { state.step = STEPS[+el.value]; savePrefs(); onChange(); };
+}
+
+// ---------- map ----------
+const map = L.map('map', { zoomControl: true }).setView([25.15, 55.3], 10);
+L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+  maxZoom: 18, attribution: '&copy; OpenStreetMap contributors'
+}).addTo(map);
+const markers = {};
+const planLayer = L.layerGroup().addTo(map);
+
+function statusColor(s) { return s === 1 ? css('--good') : s === 2 ? css('--serious') : css('--neutral'); }
+
+function drawMarkers() {
+  Object.values(markers).forEach(m => m.remove());
+  for (const c of filtered()) {
+    if (c.lat == null || c.lon == null) continue;
+    const sel = isSel(c.idno);
+    const m = L.circleMarker([c.lat, c.lon], {
+      radius: sel ? 9 : 7, weight: sel ? 3 : 2, color: sel ? css('--accent') : css('--surface'),
+      fillColor: statusColor(c.last_status), fillOpacity: 1, bubblingMouseEvents: false,
+    }).addTo(map);
+    if (sel) m.bringToFront();
+    m.bindTooltip(`${esc(c.name)}<br>${esc(statusLabel(c.last_status))}<br><span style="opacity:.7">${sel ? 'Click to remove' : 'Click to add'}</span>`);
+    m.on('click', e => state.placing != null ? placeStop(state.placing, e.latlng) : toggle(c.idno));
+    markers[c.idno] = m;
+  }
+}
+map.on('click', e => { if (state.placing != null) placeStop(state.placing, e.latlng); });
+addEventListener('keydown', e => { if (e.key === 'Escape' && state.placing != null) setPlacing(null); });
+
+// ---------- list ----------
+function filtered() {
+  const q = $('#q').value.trim().toLowerCase(), cat = $('#cat').value, hideDown = $('#hidedown').checked;
+  return state.chargers.filter(c =>
+    (!cat || c.category === cat) &&
+    (!hideDown || c.last_status !== 7) &&
+    (!q || (c.name + ' ' + c.address + ' ' + c.hubeleonid).toLowerCase().includes(q)));
+}
+function drawList() {
+  const ul = $('#list');
+  ul.innerHTML = filtered().map(c => {
+    const r = reliability(c);
+    return `
+    <li data-id="${c.idno}" class="${isSel(c.idno) ? 'sel' : ''}" aria-selected="${isSel(c.idno)}"
+        title="${esc(statusLabel(c.last_status))} · ${esc(r.txt)} · click to ${isSel(c.idno) ? 'remove' : 'add'}">
+      <span class="dot st-${stCls(c.last_status)}" aria-label="${esc(statusLabel(c.last_status))}"></span>
+      <span class="nm">${esc(c.name)} <span style="color:var(--muted)">· ${CAT[c.category] || ''}</span></span>
+      ${r.bad && c.last_status !== 7 ? `<span class="warn-ic" title="${esc(r.txt)}" aria-label="Unreliable">⚠</span>` : ''}
+      <span class="pct" title="Overall share of samples available">${pct(prob(c))}</span>
+      <span class="chk" aria-hidden="true">${isSel(c.idno) ? '✓' : '+'}</span>
+    </li>`;
+  }).join('');
+  ul.querySelectorAll('li').forEach(li => li.onclick = () => toggle(+li.dataset.id));
+}
+
+// ---------- selection ----------
+const siteMembers = c => state.chargers.filter(o => o.name === c.name);
+function setSelected(ids) {
+  state.selected = [...new Set(ids)];
+  savePrefs();
+  drawList(); drawMarkers();
+  if (state.tab === 'profile') drawProfile();
+}
+function toggle(id) {
+  if (isSel(id)) return setSelected(state.selected.filter(x => x !== id));
+  if (markers[id]) map.panTo(markers[id].getLatLng());
+  setSelected([...state.selected, id]);
+}
+
+// ---------- tabs ----------
+function setTab(tab) {
+  state.tab = tab; savePrefs();
+  document.querySelectorAll('.tabs button').forEach(b => {
+    b.classList.toggle('on', b.dataset.tab === tab); b.setAttribute('aria-selected', b.dataset.tab === tab);
+  });
+  if (tab !== 'plan') setPlacing(null);
+  if (!Engine.index) return;  // data not loaded yet; load() draws the tab when it arrives
+  tab === 'plan' ? drawPlan() : drawProfile();
+  drawPlanLayer();
+}
+document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => setTab(b.dataset.tab));
+
+// ================= availability profile =================
+function stationCard(c) {
+  const others = siteMembers(c).filter(o => !isSel(o.idno));
+  const r = reliability(c);
+  return `
+    <div class="scard" data-id="${c.idno}">
+      <button class="x" data-rm="${c.idno}" aria-label="Remove ${esc(c.name)}" title="Remove">×</button>
+      <div class="sname" title="${esc(c.name)}">${esc(c.name)}</div>
+      <div class="sstat"><span class="dot st-${stCls(c.last_status)}"></span><b>${esc(statusLabel(c.last_status))}</b><span class="muted">now</span></div>
+      <dl>
+        <dt>Speed</dt><dd>${esc(CAT[c.category] || c.category || '—')} · ${c.connectors ?? '?'} connector${c.connectors === 1 ? '' : 's'}</dd>
+        <dt>Rate</dt><dd>${esc(c.tariff || '—')}</dd>
+        <dt>Free</dt><dd>${pct(prob(c))} of the time</dd>
+        <dt>Reliability</dt><dd class="${r.bad ? 'rel-bad' : ''}">${esc(r.txt)}</dd>
+      </dl>
+      ${others.length ? `<button class="addsite" data-site="${c.idno}">+ ${others.length} more at this site</button>` : ''}
+    </div>`;
+}
+
+let drawSeq = 0;
+async function drawProfile() {
+  const seq = ++drawSeq;
+  const sel = state.selected.map(id => state.chargers.find(c => c.idno === id)).filter(Boolean);
+  const slot = state.step;
+  if (sel.length && !$('#heat')) $('#pane').innerHTML = '<div class="empty">Loading data…</div>';
+  let prof;
+  try { prof = await Engine.profile(sel.map(c => c.idno), slot, state.days); }
+  catch (e) { if (seq === drawSeq) $('#pane').innerHTML = `<div class="empty">Could not load data (${esc(e.message)}).</div>`; return; }
+  if (seq !== drawSeq || state.tab !== 'profile') return;  // superseded
+  state.mode = prof.mode;
+  const cells = {};
+  for (const x of prof.cells) cells[x.dow + ':' + x.slot] = x;
+  const nSlots = 1440 / slot;
+  const total = prof.cells.reduce((a, x) => a + nSamples(x), 0);
+  const what = !sel.length ? `Share of all ${state.chargers.length} chargers available`
+    : sel.length === 1 ? 'Chance of finding this charger available'
+    : `Chance of finding at least one of the ${sel.length} selected chargers available`;
+
+  const el = $('#pane');
+  el.innerHTML = `
+    <div class="sel-head">
+      <h2>${sel.length ? `Selected stations <span class="muted">(${sel.length})</span>` : 'All stations'}</h2>
+      ${sel.length > 1 ? '<button class="linkbtn" id="clear">Clear all</button>' : ''}
+    </div>
+    <div class="scards">
+      ${sel.length ? sel.map(stationCard).join('') : `
+        <div class="scard all">
+          <div class="sname">All ${state.chargers.length} chargers</div>
+          <div class="sstat">${[1,2,7].map(k => {
+              const n = state.chargers.filter(c => c.last_status === k).length;
+              return `<span class="dot st-${k}"></span><b>${n}</b><span class="muted">${esc(statusLabel(k).toLowerCase())}</span>`;
+            }).join('&nbsp;&nbsp;')}</div>
+          <p class="muted">Pick stations on the map or in the list to see their combined availability.</p>
+        </div>`}
+    </div>
+    <div class="row">
+      ${stepControl('step')}
+      <select id="days" aria-label="Period">
+        ${[[0,'All data'],[7,'Last 7 days'],[30,'Last 30 days'],[90,'Last 90 days']].map(([v,l]) =>
+          `<option value="${v}" ${state.days === v ? 'selected' : ''}>${l}</option>`).join('')}
+      </select>
+      <label class="tg"><input type="checkbox" id="excl" ${state.exclMaint ? 'checked' : ''}> Ignore maintenance time</label>
+    </div>
+    <div style="color:var(--text-2);margin-top:14px">
+      ${what}, by day and time (Dubai time) · ${total.toLocaleString()} samples
+    </div>
+    ${total ? `<div class="heat-wrap"><div class="heat" id="heat"></div></div>
+    <div class="legend">
+      <span>0%</span><span class="ramp">${[0,1,2,3,4,5,6].map(i => `<span style="background:var(--s${i})"></span>`).join('')}</span><span>100% available</span>
+      <span><span class="sw cell low" style="display:inline-block;height:12px;background-color:var(--s3)"></span> fewer than ${MIN_N} samples</span>
+      <span><span class="sw" style="background:var(--nodata)"></span> no data</span>
+    </div>
+    <div class="line-head">
+      <span>${sel.length ? 'Chance of an available plug' : 'Share of chargers available'} through the day</span>
+      <span class="seg" id="lmode">
+        <button data-v="day" class="${state.lineMode === 'day' ? 'on' : ''}">By day</button>
+        <button data-v="grp" class="${state.lineMode === 'grp' ? 'on' : ''}">Weekdays vs weekend</button></span>
+    </div>
+    <div id="line"></div>
+    <div class="lleg" id="lleg"></div>
+    ${state.mode === 'any' ? `<div class="note">Shaded band = range the true chance plausibly lies in (95%), given how few samples there are.
+      Shown for weekdays vs weekend, or for one day when you hover it in the legend.</div>` : ''}
+    <ul class="best" id="best"></ul>
+    <details><summary>Table view</summary><div style="overflow-x:auto" id="tbl"></div></details>`
+    : `<div class="empty">No samples yet for this selection. Keep the collector running.</div>`}
+  `;
+
+  el.querySelectorAll('[data-rm]').forEach(b => b.onclick = () => toggle(+b.dataset.rm));
+  el.querySelectorAll('[data-site]').forEach(b => b.onclick = () => {
+    const c = state.chargers.find(x => x.idno === +b.dataset.site);
+    setSelected([...state.selected, ...siteMembers(c).map(o => o.idno)]);
+  });
+  if ($('#clear')) $('#clear').onclick = () => setSelected([]);
+  bindStep('step', drawProfile);
+  $('#days').onchange = e => { state.days = +e.target.value; drawProfile(); };
+  $('#excl').onchange = e => { state.exclMaint = e.target.checked; drawList(); drawProfile(); };
+  if (!total) return;
+
+  // heatmap grid: label column + one column per slot, same granularity as the line chart
+  const heat = $('#heat');
+  heat.classList.toggle('dense', nSlots > 48);
+  heat.style.gridTemplateColumns = `36px repeat(${nSlots}, minmax(0, 1fr))`;
+  const labelEvery = 180 / slot;  // a time label every 3 hours
+  let html = '<div></div>';
+  for (let s = 0; s < nSlots; s++)
+    html += `<div class="lbl hl">${s % labelEvery === 0 ? hhmm(s * slot) : ''}</div>`;
+  for (const [dow, name] of DAYS) {
+    html += `<div class="lbl">${name}</div>`;
+    for (let s = 0; s < nSlots; s++) {
+      const x = cells[dow + ':' + s];
+      const p = x ? prob(x) : null;
+      const bg = p == null ? '' : `background-color:${rampColor(p)};`;
+      html += `<div class="cell ${x && nSamples(x) < MIN_N ? 'low' : ''}" style="${bg}" data-k="${dow}:${s}" data-d="${name}"></div>`;
+    }
+  }
+  heat.innerHTML = html;
+
+  const tip = $('#tip');
+  heat.querySelectorAll('.cell').forEach(cell => {
+    cell.onmousemove = e => {
+      const [, s] = cell.dataset.k.split(':').map(Number);
+      const x = cells[cell.dataset.k];
+      const range = `${cell.dataset.d} ${hhmm(s * slot)}–${hhmm((s + 1) * slot)}`;
+      const ns = x ? nSamples(x) : 0;
+      tip.innerHTML = x
+        ? `<b>${range}</b><br><b>${pct(prob(x))}</b> available${rangeTxt(band(x))}<br>
+           Occupied ${pct(x.occ / x.n)} · Maintenance ${pct(x.maint / x.n)}<br>
+           <span style="color:var(--muted)">${ns} sample${ns === 1 ? '' : 's'}${ns < MIN_N ? ' (low confidence)' : ''}</span>`
+        : `<b>${range}</b><br><span style="color:var(--muted)">No data yet</span>`;
+      showTip(e);
+    };
+    cell.onmouseleave = () => tip.style.display = 'none';
+  });
+
+  drawLine(cells, slot);
+  el.querySelectorAll('#lmode button').forEach(b => b.onclick = () => {
+    state.lineMode = b.dataset.v;
+    el.querySelectorAll('#lmode button').forEach(o => o.classList.toggle('on', o === b));
+    drawLine(cells, slot);
+  });
+
+  // best / worst times (only confident cells)
+  const conf = prof.cells.filter(x => nSamples(x) >= MIN_N && prob(x) != null);
+  const label = x => `${DAY_NAME[x.dow]} ${hhmm(x.slot * slot)}`;
+  if (conf.length >= 3) {
+    const sorted = [...conf].sort((a, b) => prob(b) - prob(a));
+    $('#best').innerHTML =
+      sorted.slice(0, 3).map(x => `<li>Best: <b>${label(x)}</b> ${pct(prob(x))}</li>`).join('') +
+      sorted.slice(-2).reverse().map(x => `<li>Busiest: <b>${label(x)}</b> ${pct(prob(x))}</li>`).join('');
+  }
+
+  // table view
+  let t = '<table><tr><th>Time</th>' + DAYS.map(d => `<th>${d[1]}</th>`).join('') + '</tr>';
+  for (let s = 0; s < nSlots; s++) {
+    t += `<tr><th>${hhmm(s * slot)}</th>` + DAYS.map(([dow]) => {
+      const x = cells[dow + ':' + s];
+      return `<td>${x ? pct(prob(x)) + ` <span style="color:var(--muted)">(${nSamples(x)})</span>` : '—'}</td>`;
+    }).join('') + '</tr>';
+  }
+  $('#tbl').innerHTML = t + '</table>';
+}
+
+function showTip(e) {
+  const tip = $('#tip');
+  tip.style.display = 'block';
+  const w = tip.offsetWidth, h = tip.offsetHeight;
+  tip.style.left = (e.clientX + 14 + w > innerWidth ? e.clientX - w - 14 : e.clientX + 14) + 'px';
+  tip.style.top = (e.clientY + h + 20 > innerHeight ? Math.max(8, e.clientY - h - 10) : e.clientY + 14) + 'px';
+}
+
+// ---------- line chart: P(available) vs time of day ----------
+// UAE weekend is Sat+Sun. Weekdays get green hues, the weekend red hues.
+const DAY_COLOR = {1:'--d1', 2:'--d2', 3:'--d3', 4:'--d4', 5:'--d5', 6:'--d6', 0:'--d0'};
+let lineCtx = null;
+
+function lineSeries(cells, nSlots) {
+  const pool = (dows, s) => {
+    const xs = dows.map(d => cells[d + ':' + s]).filter(Boolean);
+    if (!xs.length) return null;
+    return xs.reduce((a, x) => ({n: a.n + x.n, polls: a.polls + nSamples(x), avail: a.avail + x.avail, occ: a.occ + x.occ, maint: a.maint + x.maint}),
+                     {n: 0, polls: 0, avail: 0, occ: 0, maint: 0});
+  };
+  const groups = state.lineMode === 'day'
+    ? DAYS.map(([d, name]) => ({key: 'd' + d, name, color: css(DAY_COLOR[d]), dows: [d]}))
+    : [{key: 'wk', name: 'Weekdays (Mon–Fri)', color: css('--wk'), dows: [1,2,3,4,5]},
+       {key: 'we', name: 'Weekend (Sat–Sun)', color: css('--we'), dows: [6,0]}];
+  return groups.map(g => ({...g, pts: Array.from({length: nSlots}, (_, s) => {
+    const x = pool(g.dows, s), p = x ? prob(x) : null;
+    return p == null ? null : {p, n: x.polls, b: band(x)};
+  })}));
+}
+
+function drawLine(cells, slot) {
+  const nSlots = 1440 / slot;
+  const box = $('#line');
+  if (!box) return;
+  const series = lineSeries(cells, nSlots);
+  const W = Math.max(300, box.clientWidth), H = 240, m = {l: 38, r: 10, t: 8, b: 24};
+  const iw = W - m.l - m.r, ih = H - m.t - m.b;
+  const X = s => m.l + ((s + 0.5) * slot / 1440) * iw;
+  const Y = p => m.t + (1 - p) * ih;
+  let g = '';
+  for (const v of [0, .25, .5, .75, 1])
+    g += `<line class="${v ? 'gl' : 'base'}" x1="${m.l}" x2="${W - m.r}" y1="${Y(v)}" y2="${Y(v)}"/>
+          <text x="${m.l - 6}" y="${Y(v) + 4}" text-anchor="end">${v * 100}%</text>`;
+  for (let h = 0; h <= 24; h += 3) {
+    const x = m.l + h / 24 * iw;
+    g += `<text x="${x}" y="${H - 6}" text-anchor="${h === 0 ? 'start' : h === 24 ? 'end' : 'middle'}">${hhmm(h * 60)}</text>`;
+  }
+  const visible = series.filter(sr => !state.hidden.has(sr.key));
+  const bandOn = () => state.lineMode === 'grp' || visible.length === 1;
+  // uncertainty bands first (underneath the lines): one closed shape per unbroken run of points
+  for (const sr of visible) {
+    let d = '';
+    for (let s = 0; s < nSlots; s++) {
+      if (!sr.pts[s]?.b || (s > 0 && sr.pts[s - 1]?.b)) continue;
+      let e = s; while (e + 1 < nSlots && sr.pts[e + 1]?.b) e++;
+      // x positions along the run; a lone point is widened to one slot so its band stays visible
+      const half = slot / 1440 * iw / 2;
+      const xs = s === e ? [[s, X(s) - half], [s, X(s) + half]] : Array.from({length: e - s + 1}, (_, j) => [s + j, X(s + j)]);
+      const up = xs.map(([i, x]) => `${x.toFixed(1)},${Y(sr.pts[i].b[1]).toFixed(1)}`);
+      const dn = [...xs].reverse().map(([i, x]) => `${x.toFixed(1)},${Y(sr.pts[i].b[0]).toFixed(1)}`);
+      d += `M${up.join('L')}L${dn.join('L')}Z`;
+      s = e;
+    }
+    if (d) g += `<path class="band ${bandOn(sr.key) ? 'show' : ''}" data-k="${sr.key}" d="${d}" fill="${sr.color}"/>`;
+  }
+  for (const sr of visible) {
+    let d = '', pen = false;
+    sr.pts.forEach((pt, s) => {
+      if (!pt) { pen = false; return; }
+      d += (pen ? 'L' : 'M') + X(s).toFixed(1) + ',' + Y(pt.p).toFixed(1);
+      pen = true;
+    });
+    // isolated points (gaps on both sides) would be invisible as a path: mark them with a dot
+    const dots = sr.pts.map((pt, s) => pt && !sr.pts[s - 1] && !sr.pts[s + 1]
+      ? `<circle cx="${X(s)}" cy="${Y(pt.p)}" r="2.5" fill="${sr.color}"/>` : '').join('');
+    g += `<g class="ser" data-k="${sr.key}"><path d="${d}" stroke="${sr.color}" fill="none"/>${dots}</g>`;
+  }
+  g += `<line class="xh" id="xh" y1="${m.t}" y2="${m.t + ih}" style="display:none"/><g id="hdots"></g>
+        <rect id="hit" x="${m.l}" y="0" width="${iw}" height="${H}" fill="transparent"/>`;
+  box.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img"
+    aria-label="Line chart of availability by time of day per ${state.lineMode === 'day' ? 'day of week' : 'weekday/weekend'}">${g}</svg>`;
+  lineCtx = {cells, slot};
+
+  // legend: hover highlights a series (and shows its band), click hides/shows it
+  const leg = $('#lleg');
+  leg.innerHTML = series.map(sr =>
+    `<button data-k="${sr.key}" class="${state.hidden.has(sr.key) ? 'off' : ''}" title="Hover to highlight · click to show/hide">
+       <i style="background:${sr.color}"></i>${esc(sr.name)}</button>`).join('');
+  const svg = box.querySelector('svg');
+  const focus = k => {
+    svg.querySelectorAll('.ser').forEach(e => e.classList.toggle('dim', k != null && e.dataset.k !== k));
+    svg.querySelectorAll('.band').forEach(e => e.classList.toggle('show', k != null ? e.dataset.k === k : bandOn(e.dataset.k)));
+  };
+  leg.querySelectorAll('button').forEach(b => {
+    b.onmouseenter = () => focus(b.dataset.k);
+    b.onmouseleave = () => focus(null);
+    b.onclick = () => {
+      state.hidden.has(b.dataset.k) ? state.hidden.delete(b.dataset.k) : state.hidden.add(b.dataset.k);
+      drawLine(cells, slot);
+    };
+  });
+
+  // crosshair + tooltip listing every visible series at that time
+  const tip = $('#tip'), xh = svg.querySelector('#xh'), hd = svg.querySelector('#hdots'), hit = svg.querySelector('#hit');
+  hit.onmousemove = e => {
+    const r = svg.getBoundingClientRect();
+    const px = (e.clientX - r.left) * W / r.width;
+    const s = Math.max(0, Math.min(nSlots - 1, Math.floor((px - m.l) / iw * nSlots)));
+    xh.setAttribute('x1', X(s)); xh.setAttribute('x2', X(s)); xh.style.display = '';
+    hd.innerHTML = visible.filter(sr => sr.pts[s]).map(sr =>
+      `<circle class="hd" cx="${X(s)}" cy="${Y(sr.pts[s].p)}" r="4" fill="${sr.color}"/>`).join('');
+    tip.innerHTML = `<b>${hhmm(s * slot)}–${hhmm((s + 1) * slot)}</b>` + visible.map(sr => {
+      const pt = sr.pts[s];
+      return `<div class="tr"><i style="background:${sr.color}"></i><span>${esc(sr.name)}</span>
+        <span>${pt ? pct(pt.p) + (pt.b ? ` <span style="color:var(--muted)">${pct(pt.b[0])}–${pct(pt.b[1])}</span>` : '')
+                   + ` <span style="color:var(--muted)">(${pt.n}${pt.n < MIN_N ? ', low' : ''})</span>` : '—'}</span></div>`;
+    }).join('') + `<span style="color:var(--muted)">${state.mode === 'any' ? 'chance · plausible range · ' : ''}(samples)</span>`;
+    tip.style.display = 'block';
+    const w = tip.offsetWidth, h = tip.offsetHeight;
+    tip.style.left = (e.clientX + 14 + w > innerWidth ? e.clientX - w - 14 : e.clientX + 14) + 'px';
+    tip.style.top = Math.max(8, Math.min(e.clientY - h / 2, innerHeight - h - 8)) + 'px';
+  };
+  hit.onmouseleave = () => { tip.style.display = 'none'; xh.style.display = 'none'; hd.innerHTML = ''; };
+}
+let resizeT;
+const redrawLine = () => lineCtx && $('#line') && drawLine(lineCtx.cells, lineCtx.slot);
+addEventListener('resize', () => { clearTimeout(resizeT); resizeT = setTimeout(redrawLine, 150); });
+matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { redrawLine(); drawMarkers(); });
+
+// ================= trip planner =================
+// Each stop: a map location, an arrival window, and the days it could happen on
+// (weekday chips, optionally limited to a date range). The server ranks nearby sites
+// and picks the best day + time; we turn the best weekday into a concrete date.
+let nextStopId = Math.max(0, ...state.plan.stops.map(s => s.id || 0)) + 1;
+
+function newStop() {
+  const now = Math.ceil(dubaiNowMin() / 10) * 10 % 1440;
+  return {id: nextStopId++, label: `Stop ${state.plan.stops.length + 1}`, lat: null, lon: null,
+          days: [1, 2, 3, 4, 5], from: '', to: '', start: hhmm(now), end: hhmm((now + 60) % 1440)};
+}
+// days actually in play: chips, intersected with the date range when one is given
+function stopDays(st) {
+  if (!st.from || !st.to || st.to < st.from) return st.days;
+  const inRange = new Set();
+  for (let d = st.from, i = 0; d <= st.to && i < 7; d = addDays(d, 1), i++) inRange.add(dowOf(d));
+  return st.days.filter(d => inRange.has(d));
+}
+// earliest date for a weekday: inside the range if given, else the next one from today
+function dateFor(st, dow) {
+  const ranged = st.from && st.to && st.to >= st.from;
+  let d = ranged ? st.from : dubaiToday();
+  // without a range, today only counts if the arrival window has not started yet
+  if (!ranged && toMin(st.start) <= dubaiNowMin()) d = addDays(d, 1);
+  for (let i = 0; i < 7; i++, d = addDays(d, 1)) if (dowOf(d) === dow) return (!ranged || d <= st.to) ? d : null;
+  return null;
+}
+
+function setPlacing(id) {
+  state.placing = id;
+  map.getContainer().style.cursor = id != null ? 'crosshair' : '';
+  $('#maphint').style.display = id != null ? 'block' : 'none';
+  document.querySelectorAll('[data-pick]').forEach(b => {
+    const on = +b.dataset.pick === id;
+    b.classList.toggle('active', on);
+    b.textContent = on ? 'Click the map…' : (stopById(+b.dataset.pick)?.lat != null ? 'Move' : 'Pick on map');
+  });
+}
+const stopById = id => state.plan.stops.find(s => s.id === id);
+function placeStop(id, latlng) {
+  const st = stopById(id);
+  if (!st) return setPlacing(null);
+  st.lat = +latlng.lat.toFixed(5); st.lon = +latlng.lng.toFixed(5);
+  setPlacing(null);
+  savePrefs();
+  const loc = $(`#loc-${id}`);
+  if (loc) loc.textContent = `${st.lat}, ${st.lon}`;
+  drawPlanLayer();
+  runPlan();
+}
+
+function drawPlan() {
+  const P = state.plan;
+  const el = $('#pane');
+  el.innerHTML = `
+    <div class="sel-head"><h2>Plan charging</h2></div>
+    <p class="plan-intro">Add the places you'll be and when you could arrive. For each one we suggest the closest station with a good
+      chance of a free plug, and the best day and time to go within your window.</p>
+    <div class="row">
+      <label class="tg">Within
+        <select id="p-radius">${[1, 2, 3, 5, 10].map(v => `<option value="${v}" ${P.radius === v ? 'selected' : ''}>${v} km</option>`).join('')}</select></label>
+      <label class="tg">Good chance ≥
+        <select id="p-min">${[0.5, 0.6, 0.7, 0.8, 0.9].map(v => `<option value="${v}" ${P.minChance === v ? 'selected' : ''}>${v * 100}%</option>`).join('')}</select></label>
+      ${stepControl('p-step')}
+      <label class="tg"><input type="checkbox" id="p-skip" ${P.skipDown ? 'checked' : ''}> Skip stations out of service now</label>
+    </div>
+    <div id="stops">${P.stops.map(stopHtml).join('')}</div>
+    <button class="btn primary" id="addstop">+ Add stop</button>
+    ${P.stops.length ? '' : '<p class="note">Add a stop, then click the map where you will be.</p>'}
+  `;
+  $('#p-radius').onchange = e => { P.radius = +e.target.value; savePrefs(); drawPlanLayer(); runPlan(); };
+  $('#p-min').onchange = e => { P.minChance = +e.target.value; savePrefs(); runPlan(); };
+  $('#p-skip').onchange = e => { P.skipDown = e.target.checked; savePrefs(); runPlan(); };
+  bindStep('p-step', runPlan);
+  $('#addstop').onclick = () => {
+    const st = newStop();
+    P.stops.push(st); savePrefs();
+    drawPlan();
+    setPlacing(st.id);
+  };
+  P.stops.forEach(bindStop);
+  setPlacing(state.placing);
+  renderPlanResults();
+}
+
+function stopHtml(st, i) {
+  return `
+  <div class="stop" id="stop-${st.id}">
+    <button class="x" data-del="${st.id}" aria-label="Remove ${esc(st.label)}" title="Remove stop">×</button>
+    <div class="stop-top">
+      <span class="pin-n">${i + 1}</span>
+      <input type="text" value="${esc(st.label)}" data-f="label" aria-label="Stop name">
+    </div>
+    <div class="stop-f">
+      <span>📍 <span id="loc-${st.id}">${st.lat != null ? `${st.lat}, ${st.lon}` : '<i class="muted">not set</i>'}</span></span>
+      <button class="btn" data-pick="${st.id}">${st.lat != null ? 'Move' : 'Pick on map'}</button>
+    </div>
+    <div class="stop-f">
+      <span>Arrive between</span>
+      <input type="time" step="600" value="${st.start}" data-f="start" aria-label="Arrive from">
+      <span>and</span>
+      <input type="time" step="600" value="${st.end}" data-f="end" aria-label="Arrive by">
+    </div>
+    <div class="stop-f">
+      <span>On</span>
+      <span class="dchips">
+        ${DAYS.map(([d, n]) => `<button data-day="${d}" class="${st.days.includes(d) ? 'on' : ''}" aria-pressed="${st.days.includes(d)}">${n}</button>`).join('')}
+        <button class="pre" data-pre="1,2,3,4,5">Weekdays</button>
+        <button class="pre" data-pre="6,0">Weekend</button>
+        <button class="pre" data-pre="1,2,3,4,5,6,0">Every day</button>
+      </span>
+    </div>
+    <div class="stop-f">
+      <span>Dates <span class="muted">(optional)</span></span>
+      <input type="date" value="${st.from}" data-f="from" aria-label="From date">
+      <span>to</span>
+      <input type="date" value="${st.to}" data-f="to" aria-label="To date">
+    </div>
+    <div class="res" id="res-${st.id}"></div>
+  </div>`;
+}
+
+function bindStop(st) {
+  const box = $(`#stop-${st.id}`);
+  box.querySelector('[data-del]').onclick = () => {
+    state.plan.stops = state.plan.stops.filter(s => s.id !== st.id);
+    delete state.planRes[st.id];
+    if (state.placing === st.id) setPlacing(null);
+    savePrefs(); drawPlan(); drawPlanLayer();
+  };
+  box.querySelector('[data-pick]').onclick = () => setPlacing(state.placing === st.id ? null : st.id);
+  box.querySelectorAll('[data-f]').forEach(inp => inp.onchange = () => {
+    st[inp.dataset.f] = inp.value; savePrefs();
+    if (inp.dataset.f === 'label') return drawPlanLayer();
+    runPlan();
+  });
+  const chips = () => box.querySelectorAll('[data-day]').forEach(b => {
+    const on = st.days.includes(+b.dataset.day); b.classList.toggle('on', on); b.setAttribute('aria-pressed', on);
+  });
+  box.querySelectorAll('[data-day]').forEach(b => b.onclick = () => {
+    const d = +b.dataset.day;
+    st.days = st.days.includes(d) ? st.days.filter(x => x !== d) : [...st.days, d];
+    chips(); savePrefs(); runPlan();
+  });
+  box.querySelectorAll('[data-pre]').forEach(b => b.onclick = () => {
+    st.days = b.dataset.pre.split(',').map(Number); chips(); savePrefs(); runPlan();
+  });
+}
+
+let planT, planSeq = 0;
+function runPlan() { clearTimeout(planT); planT = setTimeout(doPlan, 250); }
+async function doPlan() {
+  const seq = ++planSeq;
+  const P = state.plan;
+  const ready = [], problems = {};
+  for (const st of P.stops) {
+    if (st.lat == null) { problems[st.id] = ''; continue; }
+    const days = stopDays(st);
+    if (!st.days.length) { problems[st.id] = 'Pick at least one day.'; continue; }
+    if (!days.length) { problems[st.id] = 'None of the chosen days fall within the date range.'; continue; }
+    if (!st.start || !st.end) { problems[st.id] = 'Set the arrival window.'; continue; }
+    ready.push({st, days});
+  }
+  let res = null;
+  if (ready.length) {
+    const body = {
+      stops: ready.map(({st, days}) => ({lat: st.lat, lon: st.lon, days, start: toMin(st.start), end: toMin(st.end)})),
+      radius_km: P.radius, slot: state.step, days: state.days, min_chance: P.minChance, skip_down: P.skipDown,
+    };
+    try { res = await Engine.plan(body); }
+    catch (e) { ready.forEach(({st}) => problems[st.id] = `Could not plan this stop (${e.message}).`); }
+  }
+  if (seq !== planSeq) return;
+  state.planRes = {};
+  for (const id in problems) state.planRes[id] = {problem: problems[id]};
+  if (res) ready.forEach(({st}, i) => state.planRes[st.id] = {...res.stops[i], slot: res.slot});
+  renderPlanResults();
+  drawPlanLayer();
+}
+
+function strip(o, best, slot, st) {
+  // one row per candidate day, one cell per time slot in the window
+  const order = DAYS.map(([d]) => d);  // Mon first
+  const days = [...new Set(o.slots.map(x => x.day))].sort((a, b) => order.indexOf(a) - order.indexOf(b));
+  const perDay = o.slots.filter(x => x.day === days[0]).length;
+  const rows = days.map(d => `<span class="dl">${DAY_NAME[d]}</span>` + o.slots.filter(x => x.day === d).map(x => {
+    const isBest = best && x.day === best.day && x.minute === best.minute;
+    const title = `${DAY_NAME[x.dow]} ${hhmm(x.minute)}: ${x.p == null ? 'no data' : `${pct(x.p)} (${pct(x.lo)}–${pct(x.hi)}, ${x.n} samples)`}`;
+    return `<i class="${x.p != null && x.n < MIN_N ? 'low' : ''} ${isBest ? 'pick' : ''}" style="${x.p != null ? `background-color:${rampColor(x.p)}` : ''}" title="${esc(title)}"></i>`;
+  }).join('')).join('');
+  return `<div class="strip" style="grid-template-columns: 28px repeat(${perDay}, minmax(4px, 1fr))">${rows}</div>`;
+}
+
+function whenTxt(st, b, slot) {
+  const date = dateFor(st, b.day);
+  const first = Math.floor(toMin(st.start) / slot) * slot;
+  const crosses = toMin(st.end) <= toMin(st.start) && b.minute < first;  // slot is after midnight
+  const d = date ? (crosses ? addDays(date, 1) : date) : null;
+  const dayLabel = st.from && st.to && d ? fmtDate(d) : `${DAY_NAME[crosses ? (b.day + 1) % 7 : b.day]}${d ? ` <span class="muted">(next: ${fmtDate(d)})</span>` : ''}`;
+  return `${dayLabel} at <b>${hhmm(b.minute)}–${hhmm(b.minute + slot)}</b>`;
+}
+
+function renderPlanResults() {
+  if (state.tab !== 'plan') return;
+  const P = state.plan;
+  for (const st of P.stops) {
+    const box = $(`#res-${st.id}`);
+    if (!box) continue;
+    const r = state.planRes[st.id];
+    if (!r) { box.innerHTML = st.lat != null ? '<p class="note">Finding stations…</p>' : ''; continue; }
+    if (r.problem != null) { box.innerHTML = r.problem ? `<p class="note">${esc(r.problem)}</p>` : ''; continue; }
+    if (!r.options.length) {
+      box.innerHTML = `<p class="note">No working stations within ${P.radius} km. Try a larger distance.</p>`; continue;
+    }
+    const slot = r.slot;
+    const rec = r.recommended != null ? r.options[r.recommended] : null;
+    const why = r.fallback ? `No stations within ${P.radius} km. This is the nearest.`
+      : r.why === 'closest' ? `Closest station with at least ${pct(P.minChance)} chance in your window.`
+      : `No station within ${P.radius} km reliably reaches ${pct(P.minChance)} in your window. This one has the best chance.`;
+    const recHtml = rec && rec.best ? `
+      <div class="rec">
+        <div class="lead">★ <b>${esc(rec.name)}</b> <span class="muted">· ${rec.km} km</span></div>
+        <div style="margin-top:4px">Go ${whenTxt(st, rec.best, slot)} · <b>${pct(rec.best.p)}</b> chance of a free plug
+          <span class="muted">(plausibly ${pct(rec.best.lo)}–${pct(rec.best.hi)}, ${rec.best.n} samples)</span></div>
+        <div class="meta">${rec.categories.map(c => CAT[c] || c).join(', ')} · ${rec.chargers} charger${rec.chargers === 1 ? '' : 's'}, ${rec.connectors} connectors ·
+          ${esc(rec.tariffs.join(' / '))} · ${pct(rec.uptime)} uptime · now: ${rec.now['1']} free, ${rec.now['2']} busy${rec.now['7'] ? `, ${rec.now['7']} down` : ''}</div>
+        <div class="why">${why}${rec.best.n < MIN_N ? ' Few samples so far; treat as a rough guide.' : ''}</div>
+        <div class="acts">
+          <button data-prof="${rec.ids.join(',')}">See full profile</button>
+          <a href="https://www.google.com/maps/dir/?api=1&destination=${rec.lat},${rec.lon}" target="_blank" rel="noopener">Directions ↗</a>
+        </div>
+        <div style="margin-top:8px">${strip(rec, rec.best, slot, st)}</div>
+      </div>` : `<p class="note">No availability data yet for stations near this stop.</p>`;
+    const alts = r.options.filter(o => o !== rec).slice(0, 6);
+    box.innerHTML = recHtml + (alts.length ? `
+      <table class="alts">
+        <tr><th>Other stations nearby</th><th class="num">km</th><th>Best time</th><th class="num">Chance</th><th>Your window</th></tr>
+        ${alts.map(o => `<tr>
+          <td><button class="nmb" data-prof="${o.ids.join(',')}" title="See full profile">${esc(o.name)}</button>
+            <span class="muted">· ${o.categories.map(c => CAT[c] || c).join(', ')}</span></td>
+          <td class="num">${o.km}</td>
+          <td>${o.best ? `${DAY_NAME[o.best.dow]} ${hhmm(o.best.minute)}` : '—'}</td>
+          <td class="num">${o.best ? pct(o.best.p) + (o.best.n < MIN_N ? ' <span class="muted">(low)</span>' : '') : '—'}</td>
+          <td>${strip(o, o.best, slot, st)}</td></tr>`).join('')}
+      </table>` : '');
+    box.querySelectorAll('[data-prof]').forEach(b => b.onclick = () => {
+      state.selected = b.dataset.prof.split(',').map(Number); savePrefs();
+      drawList(); drawMarkers(); setTab('profile');
+    });
+  }
+}
+
+function drawPlanLayer() {
+  planLayer.clearLayers();
+  if (state.tab !== 'plan') return;
+  const accent = css('--accent');
+  state.plan.stops.forEach((st, i) => {
+    if (st.lat == null) return;
+    L.circle([st.lat, st.lon], {radius: state.plan.radius * 1000, color: accent, weight: 1, dashArray: '4 4',
+      fillOpacity: 0.04, interactive: false}).addTo(planLayer);
+    const r = state.planRes[st.id];
+    const rec = r && r.options && r.recommended != null ? r.options[r.recommended] : null;
+    if (rec) {
+      L.polyline([[st.lat, st.lon], [rec.lat, rec.lon]], {color: accent, weight: 2, dashArray: '6 5', interactive: false}).addTo(planLayer);
+      L.circleMarker([rec.lat, rec.lon], {radius: 13, color: accent, weight: 3, fill: false, interactive: false}).addTo(planLayer);
+    }
+    const pin = L.marker([st.lat, st.lon], {
+      draggable: true, keyboard: false, zIndexOffset: 1000,
+      icon: L.divIcon({className: '', html: `<div class="stop-pin">${i + 1}</div>`, iconSize: [26, 26], iconAnchor: [13, 13]}),
+    }).addTo(planLayer);
+    pin.bindTooltip(esc(st.label) + (rec ? ` → ${esc(rec.name)}` : ''));
+    pin.on('dragend', e => placeStop(st.id, e.target.getLatLng()));
+  });
+}
+
+// ---------- boot ----------
+function showFreshness() {
+  const idx = Engine.index;
+  if (!idx) return;
+  const age = Date.now() / 1000 - idx.as_of;
+  const el = $('#fresh');
+  el.textContent = `Data as of ${fmtTs(idx.as_of)}` + (age > 120 ? ` (${fmtDur(age)} ago)` : '');
+  el.classList.toggle('stale', age > 2 * 3600);
+  el.title = age > 2 * 3600 ? 'No new data for a while; figures may be out of date' : '';
+}
+async function load(first) {
+  let changed;
+  try { changed = await Engine.load(); }
+  catch (e) {
+    if (first) $('#pane').innerHTML = `<div class="empty">Could not load data. ${navigator.onLine ? 'Please try again later.' : "You're offline and no data is saved on this device yet."}</div>`;
+    return;
+  }
+  showFreshness();
+  if (!changed && !first) return;
+  const idx = Engine.index, ch = Engine.chargers;
+  state.labels = idx.status_labels || {};
+  state.chargers = ch;
+  $('#meta').textContent = `${ch.length} chargers · ${idx.polls_ok.toLocaleString()} observations since ${fmtTs(idx.first_ts)}`;
+  state.selected = state.selected.filter(id => ch.some(c => c.idno === id));
+  drawMarkers(); drawList();
+  if (first) return setTab(state.tab);
+  if (state.tab === 'profile') drawProfile();
+  else runPlan();  // refresh suggestions with the newest data, without disturbing the inputs
+}
+$('#q').oninput = () => { drawList(); drawMarkers(); };
+$('#cat').onchange = () => { drawList(); drawMarkers(); };
+$('#hidedown').onchange = () => { drawList(); drawMarkers(); };
+document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === state.tab));
+load(true);
+setInterval(load, 5 * 60 * 1000);
+setInterval(showFreshness, 60 * 1000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) load(); });
+
+// ---------- offline + installable app ----------
+const setOnline = () => { $('#offline').hidden = navigator.onLine; };
+addEventListener('online', () => { setOnline(); load(); });
+addEventListener('offline', setOnline);
+setOnline();
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').then(reg => {
+    const prompt = w => {
+      $('#update').hidden = false;
+      $('#reload').onclick = () => w.postMessage('skipWaiting');
+    };
+    if (reg.waiting && navigator.serviceWorker.controller) prompt(reg.waiting);
+    reg.addEventListener('updatefound', () => {
+      const w = reg.installing;
+      w.addEventListener('statechange', () => { if (w.state === 'installed' && navigator.serviceWorker.controller) prompt(w); });
+    });
+    setInterval(() => reg.update(), 60 * 60 * 1000);
+  }).catch(() => {});
+  let reloading = false;
+  navigator.serviceWorker.addEventListener('controllerchange', () => { if (!reloading) { reloading = true; location.reload(); } });
+}
+</script>
+</body>
+</html>
